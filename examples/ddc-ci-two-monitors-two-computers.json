@@ -1,0 +1,53 @@
+{
+  "computers": [
+    {
+      "id": "pc",
+      "name": "Desktop",
+      "os": "windows"
+    },
+    {
+      "id": "laptop",
+      "name": "Laptop",
+      "os": "linux"
+    }
+  ],
+  "inputDevices": [],
+  "monitors": [
+    {
+      "id": "primary",
+      "name": "Primary (first in monitorcontrol order)",
+      "backend": "ddc-ci",
+      "backendConfig": {
+        "monitorIndex": 0
+      },
+      "inputs": {
+        "pc": {
+          "label": "PC input on display 0",
+          "inputSource": "DP1"
+        },
+        "laptop": {
+          "label": "Laptop input on display 0",
+          "inputSource": "HDMI1"
+        }
+      }
+    },
+    {
+      "id": "secondary",
+      "name": "Secondary (second in monitorcontrol order)",
+      "backend": "ddc-ci",
+      "backendConfig": {
+        "monitorIndex": 1
+      },
+      "inputs": {
+        "pc": {
+          "label": "PC input on display 1",
+          "inputSource": "DP1"
+        },
+        "laptop": {
+          "label": "Laptop input on display 1",
+          "inputSource": "HDMI2"
+        }
+      }
+    }
+  ]
+}

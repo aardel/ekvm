@@ -1,0 +1,29 @@
+{
+  "computers": [
+    { "id": "mac", "name": "Mac", "os": "macos" },
+    { "id": "pc", "name": "Windows PC", "os": "windows" }
+  ],
+  "inputDevices": [],
+  "monitors": [
+    {
+      "id": "left",
+      "name": "Left display",
+      "backend": "manual",
+      "backendConfig": {},
+      "inputs": {
+        "mac": { "label": "HDMI 1" },
+        "pc": { "label": "DisplayPort" }
+      }
+    },
+    {
+      "id": "right",
+      "name": "Right display",
+      "backend": "manual",
+      "backendConfig": {},
+      "inputs": {
+        "mac": { "label": "USB-C" },
+        "pc": { "label": "HDMI 2" }
+      }
+    }
+  ]
+}

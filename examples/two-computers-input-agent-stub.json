@@ -1,0 +1,33 @@
+{
+  "computers": [
+    { "id": "mac", "name": "Mac", "os": "macos" },
+    { "id": "pc", "name": "Windows PC", "os": "windows" }
+  ],
+  "inputDevices": [
+    { "id": "keyboard", "kind": "keyboard", "attachedTo": "mac" }
+  ],
+  "localComputerId": "mac",
+  "monitors": [
+    {
+      "id": "main",
+      "name": "Main display",
+      "backend": "manual",
+      "backendConfig": {},
+      "inputs": {
+        "mac": { "label": "Select Mac input on the monitor" },
+        "pc": { "label": "Select PC input on the monitor" }
+      }
+    }
+  ],
+  "inputAgent": {
+    "timeoutSeconds": 5,
+    "targets": {
+      "pc": {
+        "host": "127.0.0.1",
+        "port": 19735,
+        "tls": false,
+        "token": "SECRET"
+      }
+    }
+  }
+}

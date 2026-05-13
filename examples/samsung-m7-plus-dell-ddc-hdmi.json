@@ -1,0 +1,77 @@
+{
+  "computers": [
+    {
+      "id": "mac",
+      "name": "Mac",
+      "os": "macos"
+    },
+    {
+      "id": "pc",
+      "name": "Windows PC",
+      "os": "windows"
+    }
+  ],
+  "inputDevices": [
+    {
+      "id": "keyboard",
+      "kind": "keyboard",
+      "attachedTo": "mac"
+    },
+    {
+      "id": "mouse",
+      "kind": "mouse",
+      "attachedTo": "mac"
+    }
+  ],
+  "monitors": [
+    {
+      "id": "samsung-m7",
+      "name": "Samsung Smart Monitor M7",
+      "backend": "samsung-tizen",
+      "backendConfig": {
+        "host": "192.168.1.110",
+        "port": 8002,
+        "tokenFile": "~/.config/ekvm/samsung-m7.token",
+        "appName": "eKVM",
+        "defaultDelayMs": 0
+      },
+      "inputs": {
+        "mac": {
+          "label": "USB-C",
+          "sequence": [
+            { "key": "KEY_SOURCE", "delayMs": 100 },
+            { "key": "KEY_DOWN" },
+            { "key": "KEY_ENTER" }
+          ]
+        },
+        "pc": {
+          "label": "HDMI 1",
+          "sequence": [
+            { "key": "KEY_SOURCE", "delayMs": 100 },
+            { "key": "KEY_UP" },
+            { "key": "KEY_ENTER" }
+          ]
+        }
+      }
+    },
+    {
+      "id": "dell-hdmi",
+      "name": "Dell (DDC/CI over HDMI)",
+      "backend": "ddc-ci",
+      "backendConfig": {
+        "monitorIndex": 1,
+        "note": "If DDC hits the M7 instead of the Dell, swap monitorIndex between 0 and 1. Run doctor to see how many displays monitorcontrol sees."
+      },
+      "inputs": {
+        "mac": {
+          "label": "Mac on Dell HDMI",
+          "inputSource": "HDMI2"
+        },
+        "pc": {
+          "label": "PC on Dell HDMI",
+          "inputSource": "HDMI1"
+        }
+      }
+    }
+  ]
+}

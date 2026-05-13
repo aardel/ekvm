@@ -1,0 +1,31 @@
+[project]
+name = "ekvm"
+version = "0.1.0"
+description = "Local software KVM coordinator with configurable monitor input switching."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "samsungtvws",
+]
+
+[project.optional-dependencies]
+ddc = [
+    "monitorcontrol>=4,<5",
+]
+tray = [
+    "pillow>=10",
+    "pystray>=0.19",
+    "pyobjc-framework-Cocoa>=12.0; sys_platform == 'darwin'",
+    "pyobjc-framework-Quartz>=12.0; sys_platform == 'darwin'",
+]
+director = [
+    "pynput>=1.7.6",
+]
+
+[project.scripts]
+ekvm = "ekvm.cli:main"
+ekvm-tray = "ekvm.tray_app:main"
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"

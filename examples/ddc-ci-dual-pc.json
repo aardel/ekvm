@@ -1,0 +1,35 @@
+{
+  "computers": [
+    {
+      "id": "pc",
+      "name": "Desktop",
+      "os": "windows"
+    },
+    {
+      "id": "laptop",
+      "name": "Laptop",
+      "os": "linux"
+    }
+  ],
+  "inputDevices": [],
+  "monitors": [
+    {
+      "id": "desk-display",
+      "name": "DDC-capable display",
+      "backend": "ddc-ci",
+      "backendConfig": {
+        "monitorIndex": 0
+      },
+      "inputs": {
+        "pc": {
+          "label": "DisplayPort",
+          "inputSource": "DP1"
+        },
+        "laptop": {
+          "label": "HDMI 1",
+          "inputSource": "HDMI1"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,58 @@
+{
+  "computers": [
+    {
+      "id": "mac",
+      "name": "Mac",
+      "os": "macos"
+    },
+    {
+      "id": "pc",
+      "name": "Windows PC",
+      "os": "windows"
+    }
+  ],
+  "inputDevices": [
+    {
+      "id": "keyboard",
+      "kind": "keyboard",
+      "attachedTo": "mac"
+    },
+    {
+      "id": "mouse",
+      "kind": "mouse",
+      "attachedTo": "mac"
+    }
+  ],
+  "monitors": [
+    {
+      "id": "samsung-m7",
+      "name": "Samsung Smart Monitor M7",
+      "backend": "samsung-tizen",
+      "backendConfig": {
+        "host": "192.168.1.110",
+        "port": 8002,
+        "tokenFile": "~/.config/ekvm/samsung-m7.token",
+        "appName": "eKVM",
+        "defaultDelayMs": 0
+      },
+      "inputs": {
+        "mac": {
+          "label": "USB-C",
+          "sequence": [
+            { "key": "KEY_SOURCE", "delayMs": 100 },
+            { "key": "KEY_DOWN" },
+            { "key": "KEY_ENTER" }
+          ]
+        },
+        "pc": {
+          "label": "HDMI 1",
+          "sequence": [
+            { "key": "KEY_SOURCE", "delayMs": 100 },
+            { "key": "KEY_UP" },
+            { "key": "KEY_ENTER" }
+          ]
+        }
+      }
+    }
+  ]
+}

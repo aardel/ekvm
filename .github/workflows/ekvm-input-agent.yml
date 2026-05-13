@@ -1,0 +1,60 @@
+# Build native `ekvm-input-agent` for Windows, macOS, and Linux.
+# macOS binaries cannot be produced locally on Windows without Apple's SDK;
+# use this workflow (push to GitHub) or build on a Mac.
+
+name: ekvm-input-agent
+
+on:
+  push:
+    paths:
+      - "crates/ekvm-input-agent/**"
+      - "Cargo.toml"
+      - ".github/workflows/ekvm-input-agent.yml"
+  pull_request:
+    paths:
+      - "crates/ekvm-input-agent/**"
+      - "Cargo.toml"
+      - ".github/workflows/ekvm-input-agent.yml"
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            artifact_name: ekvm-input-agent-windows-x86_64.exe
+          - os: macos-latest
+            artifact_name: ekvm-input-agent-macos-aarch64
+          - os: ubuntu-latest
+            artifact_name: ekvm-input-agent-linux-x86_64
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: cargo test
+        run: cargo test -p ekvm-input-agent --verbose
+
+      - name: cargo build --release
+        run: cargo build --release -p ekvm-input-agent --verbose
+
+      - name: Stage binary
+        shell: bash
+        run: |
+          mkdir -p dist
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            cp target/release/ekvm-input-agent.exe "dist/${{ matrix.artifact_name }}"
+          else
+            cp target/release/ekvm-input-agent "dist/${{ matrix.artifact_name }}"
+          fi
+          ls -la dist/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: dist/${{ matrix.artifact_name }}
