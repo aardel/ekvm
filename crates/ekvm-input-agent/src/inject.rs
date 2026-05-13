@@ -347,6 +347,39 @@ mod linux {
 
     static DEVICE: OnceLock<Mutex<VirtualDevice>> = OnceLock::new();
 
+    fn create_device_inner() -> Result<VirtualDevice, String> {
+        let keys = all_inject_keys();
+        let mut axes: AttributeSet<RelativeAxisType> = AttributeSet::new();
+        axes.insert(RelativeAxisType::REL_X);
+        axes.insert(RelativeAxisType::REL_Y);
+        VirtualDeviceBuilder::new()
+            .map_err(|e| format!("VirtualDeviceBuilder::new: {e}"))?
+            .name("ekvm-input-agent")
+            .with_keys(&keys)
+            .map_err(|e| format!("with_keys: {e}"))?
+            .with_relative_axes(&axes)
+            .map_err(|e| format!("with_relative_axes: {e}"))?
+            .build()
+            .map_err(|e| {
+                format!(
+                    "uinput device build failed: {e} \
+                     (is /dev/uinput writable? add user to 'input' or 'uinput' group)"
+                )
+            })
+    }
+
+    fn device() -> Result<MutexGuard<'static, VirtualDevice>, String> {
+        if DEVICE.get().is_none() {
+            let dev = create_device_inner()?;
+            let _ = DEVICE.set(Mutex::new(dev));
+        }
+        DEVICE
+            .get()
+            .expect("device initialized above")
+            .lock()
+            .map_err(|e| format!("device lock poisoned: {e}"))
+    }
+
     /// Windows VK → Linux evdev Key code.
     fn vk_to_key(vk: u16) -> Option<Key> {
         Some(match vk {
@@ -457,34 +490,6 @@ mod linux {
         s
     }
 
-    fn create_device() -> Result<Mutex<VirtualDevice>, String> {
-        let keys = all_inject_keys();
-        let mut axes: AttributeSet<RelativeAxisType> = AttributeSet::new();
-        axes.insert(RelativeAxisType::REL_X);
-        axes.insert(RelativeAxisType::REL_Y);
-        let dev = VirtualDeviceBuilder::new()
-            .map_err(|e| format!("VirtualDeviceBuilder::new: {e}"))?
-            .name("ekvm-input-agent")
-            .with_keys(&keys)
-            .map_err(|e| format!("with_keys: {e}"))?
-            .with_relative_axes(&axes)
-            .map_err(|e| format!("with_relative_axes: {e}"))?
-            .build()
-            .map_err(|e| {
-                format!(
-                    "uinput device build failed: {e} \
-                     (is /dev/uinput writable? add user to 'input' or 'uinput' group)"
-                )
-            })?;
-        Ok(Mutex::new(dev))
-    }
-
-    fn device() -> Result<MutexGuard<'static, VirtualDevice>, String> {
-        DEVICE
-            .get_or_try_init(create_device)?
-            .lock()
-            .map_err(|e| format!("device lock poisoned: {e}"))
-    }
 
     pub fn key_vk(vk: u16, key_up: bool) -> Result<(), String> {
         let key = vk_to_key(vk)
