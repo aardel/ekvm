@@ -22,15 +22,15 @@ scope for early versions.
   and optionally a system tray (`tray`, requires `pip install -e ".[tray]"`). DDC needs
   `pip install -e ".[ddc]"`.
 
-- **Rust input agent (Phase 3):** `crates/ekvm-input-agent` — wire v1 over TCP or
+- **Rust input agent (Phase 3):** `crates/ekvm-input-agent` - wire v1 over TCP or
   optional TLS (PEM). Shared token: **HELLO** then session messages; without a token,
   anonymous dev mode (first frame **PING** or **HELLO**). Inject on all three
-  platforms: **Windows** `SendInput`, **macOS** CoreGraphics `CGEvent` (requires
-  Accessibility permission), **Linux** uinput/evdev (requires writable
-  `/dev/uinput`). Messages: virtual-key tap / down / up (`MSG_TEST_VK`,
+  platforms: **Windows** `SendInput`, **macOS** selectable CoreGraphics
+  fallback or DriverKit virtual HID helper, **Linux** uinput/evdev (requires
+  writable `/dev/uinput`). Messages: virtual-key tap / down / up (`MSG_TEST_VK`,
   `MSG_KEY_VK_DOWN`, `MSG_KEY_VK_UP`), relative mouse move and buttons
   (`MSG_MOUSE_MOVE_REL`, `MSG_MOUSE_BUTTON`). CLI: `serve`, `ping`, `probe`
-  (prints `inject_backend`), `inject-test` (`--mode tap|down|up`), `mouse-test`
+  (prints `inject_backend` and `inject_backends_available`), `inject-test` (`--mode tap|down|up`), `mouse-test`
   (`--dx`/`--dy` or `--button` with `--down`/`--up`). Payload layout:
   `crates/ekvm-input-agent/src/protocol.rs`. Requires [Rust](https://rustup.rs/)
   (`cargo`). See `ROADMAP.md` Phase 3.
@@ -49,6 +49,16 @@ scope for early versions.
   topology + agent handshake without capturing input. Stop with **F12** by default
   (`--stop-key`). Optional **`--grab`**. If the peer drops, director retries the
   connection up to **3** times by default (`--reconnect-attempts`, `--reconnect-delay`).
+
+- **Mac virtual HID direction:** the chosen product path is a software-only
+  VirtualHere-like receiver for macOS using a DriverKit virtual keyboard/mouse,
+  based on open-source research in
+  `third_party/karabiner-driverkit-virtualhiddevice`. This is different from the
+  optional Linux HID gadget bridge idea: no extra bridge hardware should be
+  required for the Mac receiver. `ekvm-input-agent probe` now reports both the
+  selected backend and available backends; on macOS,
+  `EKVM_MACOS_INJECT_BACKEND=virtual-hid` selects the DriverKit helper path.
+  See `docs/macos-virtual-hid-driverkit-research.md`.
 
 - Phase 3 **interim bridge**: optional **`inputHandoff`** runs a per-computer
   argv after monitor switching (e.g. Synergy helpers during migration). See
@@ -86,10 +96,14 @@ For curated third-party notes (macOS display tooling, Windows virtual displays, 
 
 ### Keyboard / mouse (Phase 3)
 
-**Long-term:** first-party eKVM capture/inject and agents (see `ROADMAP.md`).
-Today you can combine optional **`inputAgent`** (native TCP/TLS notify + wire
-inject on the Windows peer) with optional **`inputHandoff`** (argv subprocess
-migration hook) on the same `ekvm switch` / `toggle` invocation:
+**Product path:** first-party eKVM capture/inject and agents (see `ROADMAP.md`).
+The current direction is Windows PC with the physical keyboard/mouse controlling
+Mac through the eKVM wire protocol and a macOS DriverKit virtual HID receiver.
+CoreGraphics remains a macOS fallback for smoke tests.
+
+You can combine optional **`inputAgent`** (native TCP/TLS notify + wire inject)
+with optional **`inputHandoff`** (legacy argv subprocess migration hook) on the
+same `ekvm switch` / `toggle` invocation:
 
 **`inputHandoff`** runs **after** automated monitor steps (and after **`inputAgent`**
 when present):
@@ -309,13 +323,14 @@ Curated third-party URLs and findings (macOS display tooling, Windows virtual di
 
 ## Next Milestones
 
-1. **Director path:** run `ekvm director --to pc --check`, then capture
-   keyboard/mouse on the controlling machine and stream events to
-   `ekvm-input-agent`; use `--reconnect-attempts 0` only when debugging hard
-   disconnects. This complements today’s Windows **inject** peer.
+1. **Windows PC -> Mac virtual HID test:** build `drivers/macos/virtual-hid-helper`
+   on the Mac, run the Mac agent with `EKVM_MACOS_INJECT_BACKEND=virtual-hid`,
+   then run `ekvm director --to mac --check` and `ekvm director --to mac` on
+   Windows.
 2. Global hotkey inside the app (or OS shortcuts to `ekvm toggle`) and clearer tray
    feedback when a switch fails (today: inspect `tray.log`).
 3. Exercise multi-monitor configs on hardware (`examples/m7-and-manual-second.json`).
 4. Phase 4: shared topology / multi-host active state.
 5. Add the visual setup canvas that generates the topology config.
-6. Agent inject on macOS/Linux; more monitor backends as needed.
+6. Package the Mac DriverKit virtual HID path under eKVM signing once Apple
+   entitlements are ready; more monitor backends as needed.

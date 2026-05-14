@@ -1,12 +1,18 @@
-//! Input event inject — Windows SendInput, macOS CoreGraphics, Linux uinput.
+//! Input event inject - Windows SendInput, macOS CoreGraphics, Linux uinput.
 //!
 //! All functions accept Windows virtual-key codes on the wire (as defined in
 //! the protocol).  macOS and Linux backends translate to their native key codes
 //! via static mapping tables.
 //!
-//! **macOS:** the serving process must be trusted for Accessibility input monitoring
-//! (System Settings → Privacy & Security → Accessibility).  `CGEventPost` silently
-//! drops events when the permission is absent — no error is returned.
+//! **macOS:** the default CoreGraphics backend requires the serving process to
+//! be trusted for Accessibility input monitoring (System Settings > Privacy &
+//! Security > Accessibility). `CGEventPost` silently drops events when the
+//! permission is absent, and no error is returned.
+//!
+//! Set `EKVM_MACOS_INJECT_BACKEND=virtual-hid` to select the planned DriverKit
+//! virtual HID backend once the eKVM macOS helper is implemented. Today that
+//! backend returns a clear "not implemented" error instead of silently falling
+//! back.
 //!
 //! **Linux:** `/dev/uinput` must be writable.  Add the user to the `input` or
 //! `uinput` group, or run as root.  The virtual device is created once on first
@@ -71,18 +77,31 @@ pub fn mouse_button(button: u8, up: bool) -> Result<(), String> {
     }
 }
 
-/// Short label printed by `probe` to identify the inject backend.
-pub const INJECT_BACKEND: &str = if cfg!(windows) {
-    "windows_sendinput"
-} else if cfg!(target_os = "macos") {
-    "macos_cg"
-} else if cfg!(target_os = "linux") {
-    "linux_uinput"
-} else {
-    "unsupported"
-};
+/// Short label printed by `probe` to identify the selected inject backend.
+pub fn inject_backend() -> &'static str {
+    #[cfg(windows)]
+    return "windows_sendinput";
+    #[cfg(target_os = "macos")]
+    return mac::backend_name();
+    #[cfg(target_os = "linux")]
+    return "linux_uinput";
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+    return "unsupported";
+}
 
-// ── Windows ───────────────────────────────────────────────────────────────────
+/// Short label printed by `probe` to show selectable inject backends.
+pub fn available_inject_backends() -> &'static str {
+    #[cfg(windows)]
+    return "windows_sendinput";
+    #[cfg(target_os = "macos")]
+    return "macos_coregraphics,macos_virtual_hid";
+    #[cfg(target_os = "linux")]
+    return "linux_uinput";
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+    return "unsupported";
+}
+
+// Windows
 
 #[cfg(windows)]
 mod win {
@@ -102,7 +121,11 @@ mod win {
         inp.Anonymous.ki = KEYBDINPUT {
             wVk: VIRTUAL_KEY(vk),
             wScan: 0,
-            dwFlags: if key_up { KEYEVENTF_KEYUP } else { Default::default() },
+            dwFlags: if key_up {
+                KEYEVENTF_KEYUP
+            } else {
+                Default::default()
+            },
             time: 0,
             dwExtraInfo: 0,
         };
@@ -143,7 +166,7 @@ mod win {
             (1, true) => MOUSEEVENTF_RIGHTUP,
             (2, false) => MOUSEEVENTF_MIDDLEDOWN,
             (2, true) => MOUSEEVENTF_MIDDLEUP,
-            _ => return Err(format!("invalid mouse button id {button} (want 0–2)")),
+            _ => return Err(format!("invalid mouse button id {button} (want 0-2)")),
         };
         let mut inp: INPUT = unsafe { zeroed() };
         inp.r#type = INPUT_MOUSE;
@@ -158,14 +181,16 @@ mod win {
         unsafe {
             let n = SendInput(&[inp], size_of::<INPUT>() as i32);
             if n != 1 {
-                return Err(format!("SendInput (mouse button) returned {n} (expected 1)"));
+                return Err(format!(
+                    "SendInput (mouse button) returned {n} (expected 1)"
+                ));
             }
         }
         Ok(())
     }
 }
 
-// ── macOS ─────────────────────────────────────────────────────────────────────
+// macOS
 
 #[cfg(target_os = "macos")]
 mod mac {
@@ -175,7 +200,35 @@ mod mac {
     use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
     use core_graphics::geometry::CGPoint;
 
-    /// Windows VK → macOS CGKeyCode (kVK_* values from HIToolbox/Events.h).
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    enum Backend {
+        CoreGraphics,
+        VirtualHid,
+    }
+
+    fn selected_backend() -> Result<Backend, String> {
+        let raw = std::env::var("EKVM_MACOS_INJECT_BACKEND").unwrap_or_default();
+        let value = raw.trim().to_ascii_lowercase();
+        if value.is_empty() || value == "coregraphics" || value == "cg" {
+            return Ok(Backend::CoreGraphics);
+        }
+        if value == "virtual-hid" || value == "virtualhid" || value == "driverkit" {
+            return Ok(Backend::VirtualHid);
+        }
+        Err(format!(
+            "unknown EKVM_MACOS_INJECT_BACKEND={raw:?} (use coregraphics or virtual-hid)"
+        ))
+    }
+
+    pub fn backend_name() -> &'static str {
+        match selected_backend() {
+            Ok(Backend::CoreGraphics) => "macos_coregraphics",
+            Ok(Backend::VirtualHid) => "macos_virtual_hid",
+            Err(_) => "macos_invalid_backend",
+        }
+    }
+
+    /// Windows VK -> macOS CGKeyCode (kVK_* values from HIToolbox/Events.h).
     fn vk_to_cg(vk: u16) -> Option<u16> {
         Some(match vk {
             // Letters
@@ -231,19 +284,19 @@ mod mac {
             // Control / whitespace
             0x09 => 0x30, // Tab
             0x20 => 0x31, // Space
-            0x08 => 0x33, // Backspace → kVK_Delete
+            0x08 => 0x33, // Backspace -> kVK_Delete
             0x1B => 0x35, // Escape
             0x0D => 0x24, // Return
             // Modifiers
             0x10 | 0xA0 => 0x38, // Shift / Left Shift
-            0xA1        => 0x3C, // Right Shift
+            0xA1 => 0x3C,        // Right Shift
             0x11 | 0xA2 => 0x3B, // Control / Left Control
-            0xA3        => 0x3E, // Right Control
+            0xA3 => 0x3E,        // Right Control
             0x12 | 0xA4 => 0x3A, // Alt (Option) / Left Alt
-            0xA5        => 0x3D, // Right Alt (Right Option)
-            0x5B        => 0x37, // Left Win → Command
-            0x5C        => 0x36, // Right Win → Right Command
-            0x14        => 0x39, // Caps Lock
+            0xA5 => 0x3D,        // Right Alt (Right Option)
+            0x5B => 0x37,        // Left Win -> Command
+            0x5C => 0x36,        // Right Win -> Right Command
+            0x14 => 0x39,        // Caps Lock
             // Navigation
             0x25 => 0x7B, // Left Arrow
             0x26 => 0x7E, // Up Arrow
@@ -253,7 +306,7 @@ mod mac {
             0x23 => 0x77, // End
             0x21 => 0x74, // Page Up
             0x22 => 0x79, // Page Down
-            0x2D => 0x72, // Insert → kVK_Help (closest equivalent)
+            0x2D => 0x72, // Insert -> kVK_Help (closest equivalent)
             0x2E => 0x75, // Delete (forward)
             // Function keys
             0x70 => 0x7A, // F1
@@ -294,8 +347,10 @@ mod mac {
     }
 
     pub fn key_vk(vk: u16, key_up: bool) -> Result<(), String> {
-        let cg = vk_to_cg(vk)
-            .ok_or_else(|| format!("no macOS key code for VK 0x{vk:02X}"))?;
+        if matches!(selected_backend()?, Backend::VirtualHid) {
+            return virtual_hid::key_vk(vk, key_up);
+        }
+        let cg = vk_to_cg(vk).ok_or_else(|| format!("no macOS key code for VK 0x{vk:02X}"))?;
         let src = source()?;
         let ev = CGEvent::new_keyboard_event(src, cg, !key_up)
             .map_err(|_| "CGEvent::new_keyboard_event failed".to_string())?;
@@ -304,13 +359,15 @@ mod mac {
     }
 
     pub fn mouse_move_rel(dx: i16, dy: i16) -> Result<(), String> {
+        if matches!(selected_backend()?, Backend::VirtualHid) {
+            return virtual_hid::mouse_move_rel(dx, dy);
+        }
         let src = source()?;
         let mut pos = cursor_pos(src.clone())?;
         pos.x += f64::from(dx);
         pos.y += f64::from(dy);
-        let ev =
-            CGEvent::new_mouse_event(src, CGEventType::MouseMoved, pos, CGMouseButton::Left)
-                .map_err(|_| "CGEvent::new_mouse_event failed".to_string())?;
+        let ev = CGEvent::new_mouse_event(src, CGEventType::MouseMoved, pos, CGMouseButton::Left)
+            .map_err(|_| "CGEvent::new_mouse_event failed".to_string())?;
         ev.set_integer_value_field(EventField::MOUSE_EVENT_DELTA_X, i64::from(dx));
         ev.set_integer_value_field(EventField::MOUSE_EVENT_DELTA_Y, i64::from(dy));
         ev.post(CGEventTapLocation::HID);
@@ -318,13 +375,28 @@ mod mac {
     }
 
     pub fn mouse_button(button: u8, up: bool) -> Result<(), String> {
+        if matches!(selected_backend()?, Backend::VirtualHid) {
+            return virtual_hid::mouse_button(button, up);
+        }
         let src = source()?;
         let pos = cursor_pos(src.clone())?;
         let (ev_down, ev_up, cg_btn) = match button {
-            0 => (CGEventType::LeftMouseDown, CGEventType::LeftMouseUp, CGMouseButton::Left),
-            1 => (CGEventType::RightMouseDown, CGEventType::RightMouseUp, CGMouseButton::Right),
-            2 => (CGEventType::OtherMouseDown, CGEventType::OtherMouseUp, CGMouseButton::Center),
-            _ => return Err(format!("invalid mouse button {button} (want 0–2)")),
+            0 => (
+                CGEventType::LeftMouseDown,
+                CGEventType::LeftMouseUp,
+                CGMouseButton::Left,
+            ),
+            1 => (
+                CGEventType::RightMouseDown,
+                CGEventType::RightMouseUp,
+                CGMouseButton::Right,
+            ),
+            2 => (
+                CGEventType::OtherMouseDown,
+                CGEventType::OtherMouseUp,
+                CGMouseButton::Center,
+            ),
+            _ => return Err(format!("invalid mouse button {button} (want 0-2)")),
         };
         let ev_type = if up { ev_up } else { ev_down };
         let ev = CGEvent::new_mouse_event(src, ev_type, pos, cg_btn)
@@ -332,9 +404,123 @@ mod mac {
         ev.post(CGEventTapLocation::HID);
         Ok(())
     }
+
+    mod virtual_hid {
+        use std::io::{BufRead, BufReader, Write};
+        use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+        use std::sync::{Mutex, MutexGuard, OnceLock};
+
+        static HELPER: OnceLock<Mutex<HelperSession>> = OnceLock::new();
+
+        pub fn key_vk(vk: u16, key_up: bool) -> Result<(), String> {
+            let transition = if key_up { "up" } else { "down" };
+            helper()?.send(&format!("KEY 0x{vk:04x} {transition}"))
+        }
+
+        pub fn mouse_move_rel(dx: i16, dy: i16) -> Result<(), String> {
+            helper()?.send(&format!("REL {dx} {dy}"))
+        }
+
+        pub fn mouse_button(button: u8, up: bool) -> Result<(), String> {
+            let transition = if up { "up" } else { "down" };
+            helper()?.send(&format!("BTN {button} {transition}"))
+        }
+
+        fn helper() -> Result<MutexGuard<'static, HelperSession>, String> {
+            if HELPER.get().is_none() {
+                let session = HelperSession::start()?;
+                let _ = HELPER.set(Mutex::new(session));
+            }
+            HELPER
+                .get()
+                .expect("helper initialized above")
+                .lock()
+                .map_err(|e| format!("virtual HID helper lock poisoned: {e}"))
+        }
+
+        struct HelperSession {
+            _child: Child,
+            stdin: ChildStdin,
+            stdout: BufReader<ChildStdout>,
+        }
+
+        impl HelperSession {
+            fn start() -> Result<Self, String> {
+                let helper_path = std::env::var("EKVM_MACOS_VIRTUAL_HID_HELPER")
+                    .unwrap_or_else(|_| "ekvm-virtual-hid-helper".to_string());
+                let mut child = Command::new(&helper_path)
+                    .arg("stdio")
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::inherit())
+                    .spawn()
+                    .map_err(|e| {
+                        format!(
+                            "start macOS virtual HID helper {helper_path:?}: {e}; \
+                             build drivers/macos/virtual-hid-helper and set \
+                             EKVM_MACOS_VIRTUAL_HID_HELPER to its binary path"
+                        )
+                    })?;
+
+                let stdin = child
+                    .stdin
+                    .take()
+                    .ok_or_else(|| "virtual HID helper stdin unavailable".to_string())?;
+                let stdout = child
+                    .stdout
+                    .take()
+                    .ok_or_else(|| "virtual HID helper stdout unavailable".to_string())?;
+                let mut session = Self {
+                    _child: child,
+                    stdin,
+                    stdout: BufReader::new(stdout),
+                };
+                let ready = session.read_line()?;
+                if !ready.starts_with("READY ") {
+                    return Err(format!(
+                        "virtual HID helper did not report READY, got {ready:?}"
+                    ));
+                }
+                Ok(session)
+            }
+
+            fn send(&mut self, line: &str) -> Result<(), String> {
+                writeln!(self.stdin, "{line}")
+                    .map_err(|e| format!("write virtual HID helper command: {e}"))?;
+                self.stdin
+                    .flush()
+                    .map_err(|e| format!("flush virtual HID helper command: {e}"))?;
+
+                loop {
+                    let response = self.read_line()?;
+                    if response.starts_with("OK ") || response == "OK" {
+                        return Ok(());
+                    }
+                    if response.starts_with("ERR ") || response == "ERR" {
+                        return Err(format!("virtual HID helper rejected {line:?}: {response}"));
+                    }
+                    if response.is_empty() {
+                        return Err("virtual HID helper closed stdout".to_string());
+                    }
+                }
+            }
+
+            fn read_line(&mut self) -> Result<String, String> {
+                let mut line = String::new();
+                let n = self
+                    .stdout
+                    .read_line(&mut line)
+                    .map_err(|e| format!("read virtual HID helper response: {e}"))?;
+                if n == 0 {
+                    return Ok(String::new());
+                }
+                Ok(line.trim_end_matches(&['\r', '\n'][..]).to_string())
+            }
+        }
+    }
 }
 
-// ── Linux ─────────────────────────────────────────────────────────────────────
+// Linux
 
 #[cfg(target_os = "linux")]
 mod linux {
@@ -380,7 +566,7 @@ mod linux {
             .map_err(|e| format!("device lock poisoned: {e}"))
     }
 
-    /// Windows VK → Linux evdev Key code.
+    /// Windows VK -> Linux evdev Key code.
     fn vk_to_key(vk: u16) -> Option<Key> {
         Some(match vk {
             // Letters
@@ -429,14 +615,14 @@ mod linux {
             0x20 => Key::KEY_SPACE,
             // Modifiers
             0x10 | 0xA0 => Key::KEY_LEFTSHIFT,
-            0xA1        => Key::KEY_RIGHTSHIFT,
+            0xA1 => Key::KEY_RIGHTSHIFT,
             0x11 | 0xA2 => Key::KEY_LEFTCTRL,
-            0xA3        => Key::KEY_RIGHTCTRL,
+            0xA3 => Key::KEY_RIGHTCTRL,
             0x12 | 0xA4 => Key::KEY_LEFTALT,
-            0xA5        => Key::KEY_RIGHTALT,
-            0x5B        => Key::KEY_LEFTMETA,
-            0x5C        => Key::KEY_RIGHTMETA,
-            0x14        => Key::KEY_CAPSLOCK,
+            0xA5 => Key::KEY_RIGHTALT,
+            0x5B => Key::KEY_LEFTMETA,
+            0x5C => Key::KEY_RIGHTMETA,
+            0x14 => Key::KEY_CAPSLOCK,
             // Navigation
             0x23 => Key::KEY_END,
             0x24 => Key::KEY_HOME,
@@ -490,25 +676,33 @@ mod linux {
         s
     }
 
-
     pub fn key_vk(vk: u16, key_up: bool) -> Result<(), String> {
-        let key = vk_to_key(vk)
-            .ok_or_else(|| format!("no Linux key code for VK 0x{vk:02X}"))?;
+        let key = vk_to_key(vk).ok_or_else(|| format!("no Linux key code for VK 0x{vk:02X}"))?;
         let value = if key_up { 0i32 } else { 1i32 };
-        device()?.emit(&[
-            InputEvent::new(EventType::KEY, key.code(), value),
-            InputEvent::new(EventType::SYNCHRONIZATION, 0, 0),
-        ])
-        .map_err(|e| format!("emit key: {e}"))
+        device()?
+            .emit(&[
+                InputEvent::new(EventType::KEY, key.code(), value),
+                InputEvent::new(EventType::SYNCHRONIZATION, 0, 0),
+            ])
+            .map_err(|e| format!("emit key: {e}"))
     }
 
     pub fn mouse_move_rel(dx: i16, dy: i16) -> Result<(), String> {
-        device()?.emit(&[
-            InputEvent::new(EventType::RELATIVE, RelativeAxisType::REL_X.0, i32::from(dx)),
-            InputEvent::new(EventType::RELATIVE, RelativeAxisType::REL_Y.0, i32::from(dy)),
-            InputEvent::new(EventType::SYNCHRONIZATION, 0, 0),
-        ])
-        .map_err(|e| format!("emit mouse move: {e}"))
+        device()?
+            .emit(&[
+                InputEvent::new(
+                    EventType::RELATIVE,
+                    RelativeAxisType::REL_X.0,
+                    i32::from(dx),
+                ),
+                InputEvent::new(
+                    EventType::RELATIVE,
+                    RelativeAxisType::REL_Y.0,
+                    i32::from(dy),
+                ),
+                InputEvent::new(EventType::SYNCHRONIZATION, 0, 0),
+            ])
+            .map_err(|e| format!("emit mouse move: {e}"))
     }
 
     pub fn mouse_button(button: u8, up: bool) -> Result<(), String> {
@@ -516,13 +710,14 @@ mod linux {
             0 => Key::BTN_LEFT,
             1 => Key::BTN_RIGHT,
             2 => Key::BTN_MIDDLE,
-            _ => return Err(format!("invalid mouse button {button} (want 0–2)")),
+            _ => return Err(format!("invalid mouse button {button} (want 0-2)")),
         };
         let value = if up { 0i32 } else { 1i32 };
-        device()?.emit(&[
-            InputEvent::new(EventType::KEY, key.code(), value),
-            InputEvent::new(EventType::SYNCHRONIZATION, 0, 0),
-        ])
-        .map_err(|e| format!("emit mouse button: {e}"))
+        device()?
+            .emit(&[
+                InputEvent::new(EventType::KEY, key.code(), value),
+                InputEvent::new(EventType::SYNCHRONIZATION, 0, 0),
+            ])
+            .map_err(|e| format!("emit mouse button: {e}"))
     }
 }

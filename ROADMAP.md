@@ -177,14 +177,9 @@ Verification:
 
 ## Phase 3: Native Keyboard And Mouse Plane
 
-Status: **agent inject complete** — Windows (`SendInput`), macOS (CoreGraphics
-`CGEvent`), and Linux (uinput via `evdev`) inject implemented in the Rust agent;
-wire v1, optional TLS (PEM). Python director (`pynput`, any OS) streams
-keyboard/mouse to the agent. **Pending:** verified Mac ↔ PC round-trip on
-hardware; clipboard; installer packaging.
+Status: **transport and inject path implemented, Mac virtual HID in progress** - Windows (`SendInput`), macOS (`macos_coregraphics` fallback plus `macos_virtual_hid` helper path), and Linux (uinput via `evdev`) inject backends exist in the Rust agent; wire v1, optional TLS (PEM). Python director (`pynput`, any OS) streams keyboard/mouse to the agent. **Chosen product direction:** Windows PC with physical keyboard/mouse controls the Mac through an eKVM-owned DriverKit virtual HID receiver. **Pending:** build/test the Mac helper on macOS, verified Windows-PC-controller -> Mac round trip on hardware, clipboard, installer packaging.
 
 Goal:
-
 **One eKVM-controlled experience:** the same `switch` / hotkey / tray action that
 drives monitor inputs also moves **control** (keyboard and mouse) to the target
 computer, with no required third-party sharing daemon.
@@ -202,8 +197,9 @@ Architecture (target):
 - **Wire protocol:** versioned, authenticated (TLS or noise-like framing + device
   pairing), LAN-first; later optional WAN with explicit security review.
 - **OS modules:** Windows (`SendInput` / low-level hooks where appropriate),
-  macOS (Quartz `CGEvent`), Linux (`evdev` / `uinput` where permissions allow).
-  Study Deskflow/Barrier/Synergy **source** for edge cases, not as a linked runtime.
+  macOS (DriverKit virtual HID as target backend, Quartz `CGEvent` as fallback),
+  Linux (`evdev` / `uinput` where permissions allow). Study Deskflow/Barrier/
+  Synergy **source** for edge cases, not as a linked runtime.
 
 MVP scope (sellable v1 slice, suggest in order):
 
@@ -218,10 +214,19 @@ Explicitly out of scope for first native slice (revisit later):
 - Full gaming-grade low-latency parity with mature forks.
 - Cross-WAN without a VPN story.
 - Replacing hardware USB KVMs for every edge case.
+- Requiring a Linux USB gadget bridge for the normal Mac/PC desk.
 
 **Interim bridge:** topology `inputHandoff` remains documented so early desks
 can call Synergy helpers until native agents ship; remove or demote once native
 path covers Mac + Windows (minimum).
+
+**Virtual HID track:** VirtualHere proved the right user experience, but the
+shipping direction is open-source/owned code. The Mac receiver should use a
+DriverKit virtual HID device; the current reference snapshot is
+`third_party/karabiner-driverkit-virtualhiddevice` and the integration notes live
+in `docs/macos-virtual-hid-driverkit-research.md`. Generic USB/IP for other USB
+peripherals remains later research because the maintained macOS virtual USB
+client side is the hard missing piece.
 
 ### Developing the Rust agent
 
@@ -276,24 +281,27 @@ Wire format lives in `crates/ekvm-input-agent/src/protocol.rs`.
 - `inject-test` (`--mode tap|down|up`, `--vk`); `mouse-test` (`--dx`/`--dy` or `--button` + `--down`/`--up`).
 - Message types (v1): PING/PONG, HELLO/HELLO_OK, `MSG_TEST_VK` (10), `MSG_KEY_VK_DOWN` (11), `MSG_KEY_VK_UP` (12), `MSG_MOUSE_MOVE_REL` (20), `MSG_MOUSE_BUTTON` (21).
 - Python: topology `inputAgent`, post-`switch` notify, `doctor` probe, `InputAgentSession`, **`ekvm director`** (`pynput`, any supported host OS), and **`ekvm director --check`** preflight.
-- **Inject backends:** Windows `SendInput`; macOS `CGEvent` (CoreGraphics); Linux `uinput` (evdev).
-- `probe` output now includes `inject_backend` field.
+- **Inject backends:** Windows `SendInput`; macOS `macos_coregraphics` fallback or `macos_virtual_hid` helper path; Linux `uinput` (evdev).
+- `probe` output now includes `inject_backend` and `inject_backends_available`.
+- **macOS virtual HID helper scaffold:** `drivers/macos/virtual-hid-helper` wraps the Karabiner DriverKit virtual HID service client behind a tiny stdio protocol (`PING`, `KEY`, `REL`, `BTN`, `QUIT`).
 
 **Permission requirements for inject**
 
-- **macOS:** the agent process must be trusted for Accessibility input monitoring — System Settings → Privacy & Security → Accessibility → add Terminal (or the agent binary directly). `CGEventPost` silently drops events without this permission; no error is returned.
+- **macOS CoreGraphics fallback:** the agent process must be trusted for Accessibility input monitoring: System Settings > Privacy & Security > Accessibility > add Terminal or the agent binary directly. `CGEventPost` silently drops events without this permission; no error is returned.
+- **macOS virtual HID:** build `drivers/macos/virtual-hid-helper` on the Mac, set `EKVM_MACOS_INJECT_BACKEND=virtual-hid`, and set `EKVM_MACOS_VIRTUAL_HID_HELPER` to the built helper path.
 - **Linux:** `/dev/uinput` must be writable. Add the user to the `input` or `uinput` group (`sudo usermod -aG uinput $USER`, then re-login), or run the agent as root. The virtual `ekvm-input-agent` device appears in `/dev/input/` after first inject.
 
-**Still open for Phase 3 “done” on the roadmap**
+**Still open for Phase 3 done on the roadmap**
 
-- Mac ↔ PC round trip verified on reference hardware with monitors + input in one action.
-- Director VK mapping from non-Windows hosts (macOS `pynput` sends macOS key codes as “VK” — extend mapping or add scan-code wire messages for full fidelity).
+- Windows PC -> Mac round trip verified on reference hardware with monitors + input in one action.
+- Build and test the Mac virtual HID helper on macOS with Xcode/XcodeGen and the Karabiner DriverKit package/daemon active.
+- Director VK mapping from non-Windows hosts (macOS `pynput` sends macOS key codes as "VK" - extend mapping or add scan-code/HID-usage wire messages for full fidelity).
 - Clipboard sync (future).
 
 Verification:
 
 - One eKVM command moves **monitors and input** with no mandatory Synergy process.
-- Mac ↔ PC round trip works on reference desk.
+- Windows PC -> Mac round trip works on reference desk.
 - Lost peer: clear error, topology state remains consistent.
 
 ## Phase 4: Local Agents And Config Sync
@@ -469,5 +477,8 @@ Immediate tasks:
    pc`** (after `pip install -e ".[director]"`) from the Mac or another machine
    to stream input; tighten VK mapping / peer inject for non-Windows directors as
    needed.
-6. Add global hotkeys bound to `ekvm toggle` (see Phase 6) as UX polish once
+6. Build the Mac virtual HID proof from
+   `docs/macos-virtual-hid-driverkit-research.md` so Windows physical
+   keyboard/mouse can control the Mac without VirtualHere or a hardware bridge.
+7. Add global hotkeys bound to `ekvm toggle` (see Phase 6) as UX polish once
    monitor + input switching are trustworthy.

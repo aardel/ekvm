@@ -1,4 +1,4 @@
-//! Post-authentication message loop (PING, test inject, …).
+//! Post-authentication message loop (PING, test inject, ...).
 
 use std::io::{Read, Write};
 
@@ -19,10 +19,7 @@ pub fn run_session_loop<S: Read + Write>(stream: &mut S) -> Result<(), String> {
             Err(e) => return Err(e),
             Ok((ver, msg_type, payload)) => {
                 if ver != protocol::WIRE_VERSION {
-                    protocol::write_error(
-                        stream,
-                        &format!("unsupported wire version {ver}"),
-                    )?;
+                    protocol::write_error(stream, &format!("unsupported wire version {ver}"))?;
                     return Err(format!("wire version {ver}"));
                 }
                 match msg_type {
@@ -55,10 +52,7 @@ pub fn run_session_loop<S: Read + Write>(stream: &mut S) -> Result<(), String> {
                         inject::mouse_button(button, up)?;
                     }
                     other => {
-                        protocol::write_error(
-                            stream,
-                            &format!("unknown message type {other}"),
-                        )?;
+                        protocol::write_error(stream, &format!("unknown message type {other}"))?;
                         return Err(format!("unknown message type {other}"));
                     }
                 }

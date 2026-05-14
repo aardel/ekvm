@@ -129,7 +129,7 @@ def run_calibrate(
         f"Config file: {config_path}\n"
     )
     print(
-        "Samsung source menu: never use KEY_LEFT from column 1 — it exposes Smart Hub.\n"
+        "Samsung source menu: never use KEY_LEFT from column 1 - it exposes Smart Hub.\n"
         "Type ? for commands.\n"
     )
 
@@ -143,7 +143,7 @@ def run_calibrate(
         try:
             line = input("calibrate> ").strip()
         except EOFError:
-            print("\nEOF — exiting without save.", file=sys.stderr)
+            print("\nEOF - exiting without save.", file=sys.stderr)
             return 1
 
         if not line:

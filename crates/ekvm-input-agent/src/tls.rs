@@ -5,15 +5,14 @@ use std::io::BufReader;
 use std::path::Path;
 use std::sync::Arc;
 
+use rustls::client::danger::HandshakeSignatureValid;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName};
 use rustls::{ClientConfig, DigitallySignedStruct, ServerConfig, SignatureScheme};
-use rustls::client::danger::HandshakeSignatureValid;
 use rustls_pemfile::{certs, private_key};
 
 pub fn load_server_config(cert_pem: &Path, key_pem: &Path) -> Result<Arc<ServerConfig>, String> {
-    let mut cert_rd = BufReader::new(
-        File::open(cert_pem).map_err(|e| format!("open cert {:?}: {e}", cert_pem))?,
-    );
+    let mut cert_rd =
+        BufReader::new(File::open(cert_pem).map_err(|e| format!("open cert {:?}: {e}", cert_pem))?);
     let chain: Vec<CertificateDer<'static>> = certs(&mut cert_rd)
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| format!("read cert PEM: {e}"))?;
@@ -21,9 +20,8 @@ pub fn load_server_config(cert_pem: &Path, key_pem: &Path) -> Result<Arc<ServerC
         return Err("no certificates found in cert PEM".into());
     }
 
-    let mut key_rd = BufReader::new(
-        File::open(key_pem).map_err(|e| format!("open key {:?}: {e}", key_pem))?,
-    );
+    let mut key_rd =
+        BufReader::new(File::open(key_pem).map_err(|e| format!("open key {:?}: {e}", key_pem))?);
     let key = private_key(&mut key_rd)
         .map_err(|e| format!("read private key PEM: {e}"))?
         .ok_or_else(|| "no private key found in key PEM".to_string())?;

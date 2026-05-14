@@ -2,7 +2,7 @@
 name = "ekvm-input-agent"
 version = "0.1.0"
 edition = "2021"
-description = "eKVM native input agent (Phase 3) — peers on macOS, Windows, Linux"
+description = "eKVM native input agent (Phase 3) - peers on macOS, Windows, Linux"
 publish = false
 
 [[bin]]

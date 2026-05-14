@@ -312,7 +312,7 @@ def _doctor(config_path: Path) -> int:
         if monitor.backend == "ddc-ci":
             cfg = DdcCiConfig.from_dict(monitor.backend_config)
             print(
-                f"- {monitor.name} ({monitor.id}): ddc-ci (monitorIndex={cfg.monitor_index}) … ",
+                f"- {monitor.name} ({monitor.id}): ddc-ci (monitorIndex={cfg.monitor_index}) ... ",
                 end="",
                 flush=True,
             )
@@ -323,7 +323,7 @@ def _doctor(config_path: Path) -> int:
                 failures += 1
             else:
                 print(
-                    f"OK — monitorcontrol sees {count} physical display(s) on this host; "
+                    f"OK - monitorcontrol sees {count} physical display(s) on this host; "
                     f"this monitor entry uses monitorIndex={cfg.monitor_index}"
                 )
             continue
@@ -339,7 +339,7 @@ def _doctor(config_path: Path) -> int:
             token_note = f", token file {'exists' if token.is_file() else 'missing'}: {token}"
 
         print(
-            f"- {monitor.name} ({monitor.id}): {cfg.host}:{cfg.port}{token_note} … ",
+            f"- {monitor.name} ({monitor.id}): {cfg.host}:{cfg.port}{token_note} ... ",
             end="",
             flush=True,
         )
@@ -361,8 +361,8 @@ def _doctor(config_path: Path) -> int:
             tls_note = "tls" if target.use_tls else "tcp"
             auth_note = "token" if target.token else "anonymous"
             print(
-                f"- inputAgent {cid!r} → {target.host}:{target.port} "
-                f"({tls_note}, {auth_note}, peer={target.peer_id!r}) … ",
+                f"- inputAgent {cid!r} -> {target.host}:{target.port} "
+                f"({tls_note}, {auth_note}, peer={target.peer_id!r}) ... ",
                 end="",
                 flush=True,
             )

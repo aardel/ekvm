@@ -8,7 +8,7 @@ are relative pixels).
 Install: ``pip install -e ".[director]"``.
 
 macOS: grant **Accessibility** / **Input Monitoring** for the terminal/Python when
-prompted. Linux Wayland often blocks global capture — use X11 session for this MVP.
+prompted. Linux Wayland often blocks global capture - use X11 session for this MVP.
 """
 
 from __future__ import annotations
@@ -61,7 +61,7 @@ def _stop_key_from_name(name: str, Key: Any) -> Any:
         i = int(n[1:])
         if 1 <= i <= 24:
             return getattr(Key, f"f{i}")
-    raise ConfigError(f"Unknown --stop-key {name!r} (try f12, escape, f1…f24)")
+    raise ConfigError(f"Unknown --stop-key {name!r} (try f12, escape, f1...f24)")
 
 
 def _build_key_vk_map(Key: Any) -> dict[Any, int]:
@@ -213,7 +213,7 @@ def _director_target(
     target = topology.input_agent.targets.get(target_computer_id)
     if target is None:
         raise ConfigError(
-            f"No inputAgent.targets[{target_computer_id!r}] — add an entry for the peer."
+            f"No inputAgent.targets[{target_computer_id!r}] - add an entry for the peer."
         )
 
     if topology.local_computer_id == target_computer_id:
@@ -233,7 +233,7 @@ def check_director_ready(config_path: Any, *, target_computer_id: str) -> int:
     comp = topology.computer(target_computer_id)
 
     print(
-        f"Director check → {comp.name} ({target_computer_id}) at "
+        f"Director check -> {comp.name} ({target_computer_id}) at "
         f"{target.host}:{target.port} (tls={target.use_tls}, peer={target.peer_id!r})"
     )
     try:
@@ -279,7 +279,7 @@ def run_director(
     stop_key = _stop_key_from_name(stop_key_name, Key)
 
     print(
-        f"Director → {comp.name} ({target_computer_id}) at "
+        f"Director -> {comp.name} ({target_computer_id}) at "
         f"{target.host}:{target.port} (tls={target.use_tls}, peer={target.peer_id!r})",
         file=sys.stderr,
     )
@@ -311,7 +311,7 @@ def run_director(
             if reconnect_delay_seconds:
                 time.sleep(reconnect_delay_seconds)
             print(
-                f"Director reconnect attempt {attempt}/{reconnect_attempts} …",
+                f"Director reconnect attempt {attempt}/{reconnect_attempts} ...",
                 file=sys.stderr,
             )
             try:

@@ -3,12 +3,17 @@
 ## What this project is
 
 eKVM is a **software KVM coordinator**: switch **monitor inputs** (Samsung Tizen,
-DDC/CI, manual) and (roadmap) **keyboard/mouse control** from one CLI, tray menu,
-or hotkey across Mac and PC.
+DDC/CI, manual) and **keyboard/mouse control** from one CLI, tray menu, or hotkey
+across Mac and PC.
 
-The first proven path is **Samsung Smart Monitor M7** over local **Tizen WebSocket**
-key sequences. Multi-monitor and **DDC/CI** are supported where `monitorcontrol`
-runs (Windows/Linux).
+The first proven monitor path is **Samsung Smart Monitor M7** over local **Tizen
+WebSocket** key sequences. Multi-monitor and **DDC/CI** are supported where
+`monitorcontrol` runs (Windows/Linux).
+
+The current input product path is **software-only virtual HID on macOS**:
+Windows PC owns the physical keyboard/mouse, eKVM forwards input over LAN, and
+the Mac receives it through a DriverKit virtual keyboard/mouse. No Linux bridge
+device or hardware KVM should be required for the normal Mac/PC desk.
 
 ## Current state (May 2026)
 
@@ -17,43 +22,49 @@ runs (Windows/Linux).
 | Topology JSON, `ekvm` CLI, Samsung + DDC + manual | **Working** on reference desks |
 | Phase 1 `calibrate` / `sequence-preview` | **Implemented** |
 | Phase 2 multi-monitor `switch` | **Implemented** |
-| Phase 3 **Rust agent** (`ekvm-input-agent`) | **Inject complete** — wire v1, TLS (PEM), HELLO + token, PING, VK down/up/tap, relative mouse move, mouse buttons. **Windows** `SendInput`; **macOS** CoreGraphics `CGEvent`; **Linux** uinput (evdev). `probe` reports `inject_backend`. |
-| Phase 3 **Python director** (`ekvm director`) | **MVP** — **`pynput`** on **any OS** it supports (Windows, macOS, X11 Linux); forwards to `inputAgent` using **`InputAgentSession`**. Keyboard uses **Windows VK** mapping (best on a Windows director; Mac/Linux layout may differ for some keys). **Stop:** default **F12** |
-| Phase 3 **Python** | Topology **`inputAgent`** → after monitors, **HELLO+PING** notify; `doctor` probes targets; **`InputAgentSession`** for wire sends |
-| Phase 3 **`inputHandoff`** | Optional argv after monitors (migration / Barrier-style helpers) |
-| Phase 4 multi-machine sync | **Not** implemented (only `localComputerId` / `whoami` groundwork) |
-| Tray + global hotkey | Tray **partial**; in-app global hotkey **not** done |
+| Phase 3 **Rust agent** (`ekvm-input-agent`) | **Transport + inject working** - wire v1, TLS (PEM), HELLO + token, PING, VK down/up/tap, relative mouse move, mouse buttons. **Windows** `SendInput`; **macOS** selectable `macos_coregraphics` fallback or `macos_virtual_hid`; **Linux** uinput (evdev). `probe` reports `inject_backend` and `inject_backends_available`. |
+| Phase 3 **Mac virtual HID path** | **Chosen product path** - reference source in `third_party/karabiner-driverkit-virtualhiddevice`, helper scaffold in `drivers/macos/virtual-hid-helper`, plan in `docs/macos-virtual-hid-driverkit-research.md`. |
+| Phase 3 **Python director** (`ekvm director`) | **MVP** - first real desk target is Windows PC with physical keyboard/mouse controlling Mac. `pynput` captures locally and forwards to `inputAgent` using **`InputAgentSession`**. **Stop:** default **F12**. |
+| Phase 3 **Python** | Topology **`inputAgent`** -> after monitors, **HELLO+PING** notify; `doctor` probes targets; **`InputAgentSession`** for wire sends. |
+| Phase 3 **`inputHandoff`** | Optional legacy/migration argv after monitors. Not the main product path. |
+| Phase 4 multi-machine sync | **Not** implemented (only `localComputerId` / `whoami` groundwork). |
+| Tray + global hotkey | Tray **partial**; in-app global hotkey **not** done. |
 
 ## Repo layout (high level)
 
-```
+```text
 eKVM/
   ekvm/                         Python CLI package
-    cli.py                      validate, doctor, whoami, switch, toggle, …
-    config.py                   Topology + optional inputHandoff + inputAgent
-    input_agent_client.py       Wire client (notify, doctor probe, InputAgentSession)
-    director.py                 Cross-platform input director (pynput → peer agent)
-    input_handoff.py            Post-switch argv hook
+    cli.py                      validate, doctor, whoami, switch, toggle, ...
+    config.py                   topology + optional inputHandoff + inputAgent
+    input_agent_client.py       wire client (notify, doctor probe, InputAgentSession)
+    director.py                 input director (pynput -> peer agent)
+    input_handoff.py            post-switch legacy argv hook
     backends/                   samsung_tizen, ddc_ci
-  crates/ekvm-input-agent/      Rust peer (Windows inject today)
-  examples/                     Topology JSON samples
-  tools/                        Legacy M7 scripts, probes
-  ROADMAP.md                    Phases and verification goals
-  README.md                     Install, CLI, macOS notes, Phase 3 summary
+  crates/ekvm-input-agent/      Rust peer (Windows/macOS/Linux inject backends)
+  drivers/macos/                Mac DriverKit virtual HID helper scaffold
+  third_party/                  source snapshots used for driver/protocol research
+  examples/                     topology JSON samples
+  tools/                        legacy M7 scripts, probes
+  ROADMAP.md                    phases and verification goals
+  README.md                     install, CLI, macOS notes, Phase 3 summary
 ```
 
-## Rust input agent (quick reference)
+## Rust input agent
 
-Build (from repo root; needs Rust on PATH):
+Build from the repo root:
 
 ```bash
 cargo build --release -p ekvm-input-agent
 ```
 
-Windows binary: `target\release\ekvm-input-agent.exe` (not on PATH unless you
-`cargo install --path crates/ekvm-input-agent`).
+Windows binary:
 
-**Smoke test** (two terminals; **serve first**):
+```bat
+target\release\ekvm-input-agent.exe
+```
+
+Smoke test on Windows:
 
 ```bat
 target\release\ekvm-input-agent.exe serve --bind 127.0.0.1:19735 --token SECRET
@@ -62,102 +73,81 @@ target\release\ekvm-input-agent.exe inject-test --token SECRET --peer pc --mode 
 target\release\ekvm-input-agent.exe mouse-test --token SECRET --peer pc --dx 5 --dy -3
 ```
 
-Cross-platform CI artifacts: `.github/workflows/ekvm-input-agent.yml`.
+On macOS, the intended product direction is virtual HID:
 
-Wire constants and payloads: `crates/ekvm-input-agent/src/protocol.rs`.
+```bash
+export EKVM_MACOS_INJECT_BACKEND=virtual-hid
+export EKVM_MACOS_VIRTUAL_HID_HELPER="$PWD/drivers/macos/virtual-hid-helper/build/Release/ekvm-virtual-hid-helper"
+./target/release/ekvm-input-agent serve --bind 0.0.0.0:19735 --token SECRET
+```
 
-## Python: `inputAgent` topology
+If `EKVM_MACOS_INJECT_BACKEND` is unset, macOS uses the CoreGraphics fallback.
+That is useful for smoke tests, but the intended shipping receiver is DriverKit
+virtual HID.
 
-Optional block — **after** automated monitor steps, **before** `inputHandoff`, the
-CLI opens a TCP (or TLS) connection and runs **HELLO + PING** to the configured
+## Python inputAgent topology
+
+Optional block: **after** automated monitor steps, **before** `inputHandoff`, the
+CLI opens a TCP or TLS connection and runs **HELLO + PING** to the configured
 host for the switched-to computer.
 
-See **`examples/two-computers-input-agent-stub.json`**. Fields per target:
+See `examples/two-computers-input-agent-stub.json`. Fields per target:
 `host`, `port` (default 19735), `tls` (bool), optional `token`, optional `peerId`
-(defaults to that computer’s id). Top-level `timeoutSeconds` caps the notify.
+(defaults to that computer's id). Top-level `timeoutSeconds` caps the notify.
 
 `ekvm doctor` also checks each configured target the same way.
 
-Programmatic sends (HELLO or anonymous PING, then frames): **`InputAgentSession`**
-in `ekvm/input_agent_client.py` (`send_key_vk_*`, `send_mouse_move_rel`,
-`send_mouse_button`).
+Programmatic sends live in `InputAgentSession` in
+`ekvm/input_agent_client.py`: `send_key_vk_*`, `send_mouse_move_rel`, and
+`send_mouse_button`.
 
-## Input director (`ekvm director`)
+## Input director
 
-Runs on the machine that has the **physical** keyboard and mouse (any OS where
-`pynput` works). Install **`pip install -e ".[director]"`**, then:
-
-```bash
-ekvm --config examples/two-computers-input-agent-stub.json director --to pc
-```
-
-Uses **`inputAgent.targets.pc`**. Set **`localComputerId`** on each machine’s copy
-of the topology so it cannot match **`--to`** (guards against running the director
-on the inject peer). Default **stop key: F12** (override with **`--stop-key escape`**).
-Optional **`--grab`** tries to suppress local delivery (OS-dependent). If the peer
-drops, director retries the session up to **3** times by default; tune with
-**`--reconnect-attempts`** and **`--reconnect-delay`**, or use
-**`--reconnect-attempts 0`** to fail immediately while debugging.
-
-Preflight without grabbing keyboard/mouse or requiring `pynput` permissions:
+Runs on the machine that has the **physical** keyboard and mouse. For the current
+desk, that is Windows:
 
 ```bash
-ekvm --config examples/two-computers-input-agent-stub.json director --to pc --check
+ekvm --config examples/two-computers-input-agent-stub.json director --to mac --check
+ekvm --config examples/two-computers-input-agent-stub.json director --to mac
 ```
 
-This validates the topology target and opens the `InputAgentSession` handshake,
-then exits.
+Set `localComputerId` on each machine's copy of the topology so it cannot match
+`--to` (guards against running the director on the inject peer). Default stop key
+is **F12**. Optional `--grab` tries to suppress local delivery where the OS allows
+it. If the peer drops, director retries the session up to **3** times by default.
 
-## How to run the Python CLI
+## Samsung M70D reference desk
 
-```bash
-pip install -e .
-ekvm --config examples/samsung-m7-two-computers.json validate
-ekvm --config examples/samsung-m7-two-computers.json doctor
-ekvm --config examples/samsung-m7-two-computers.json switch pc
-```
+Read `M7_FINDINGS.md`. Short version:
 
-`switch` updates `<config>.ekvm-active` only after **monitors**, **inputAgent**
-notify (if any), and **inputHandoff** (if any) all succeed for that invocation.
-
-## Samsung M70D (reference desk)
-
-Read **`M7_FINDINGS.md`**. Short version:
-
-- Use **KEY_SOURCE** picker + **KEY_UP** / **KEY_DOWN** + **KEY_ENTER**; do **not**
-  use **KEY_LEFT** from column 1 (exposes Smart Hub).
+- Use **KEY_SOURCE** picker + **KEY_UP** / **KEY_DOWN** + **KEY_ENTER**.
+- Do **not** use **KEY_LEFT** from column 1 because it exposes Smart Hub.
 - DDC/CI on this panel over USB-C is not the switching path.
 
-Working sequences (picker opens on current input):
+Working sequences, assuming the picker opens on the current input:
 
-**→ PC:** `KEY_SOURCE`, 100ms, `KEY_UP`, `KEY_ENTER`  
-**→ Mac:** `KEY_SOURCE`, 100ms, `KEY_DOWN`, `KEY_ENTER`
+**To PC:** `KEY_SOURCE`, 100ms, `KEY_UP`, `KEY_ENTER`
+**To Mac:** `KEY_SOURCE`, 100ms, `KEY_DOWN`, `KEY_ENTER`
 
-## What is still not “product complete”
+## What is still not product complete
 
-- **Mac ↔ PC round-trip on hardware** — inject is implemented on all three OSes;
-  the remaining Phase 3 gate is verified end-to-end on a real desk.
-- **Director VK mapping fidelity** — when the director runs on macOS, `pynput`
-  yields macOS CGKeyCode values (not Windows VKs) for some keys, so the peer
-  agent may mismap them. Extend `director.py` VK table or add scan-code wire
-  messages for full non-Windows-director fidelity.
-- **macOS inject permission** — agent must be in Accessibility list (System
-  Settings → Privacy & Security → Accessibility). `CGEventPost` silently drops
-  events without it.
-- **Linux inject permission** — user must be in `input`/`uinput` group or run as
-  root; `/dev/uinput` must be writable.
+- **Windows PC -> Mac round-trip on hardware** is the first real validation
+  target.
+- **Mac virtual HID helper build/test** must happen on macOS with Xcode/XcodeGen
+  and the Karabiner DriverKit package/daemon active.
+- **Director VK mapping fidelity** is best with Windows as director today.
+  Mac/Linux directors may need scan-code or HID-usage wire messages later.
+- **CoreGraphics fallback permission** still requires Accessibility approval:
+  System Settings > Privacy & Security > Accessibility.
+- **Linux inject permission** requires writable `/dev/uinput`.
 - **Phase 4** shared topology / elected coordinator / multi-host active state.
 - **Phase 5** visual setup canvas.
-- **Tray** global hotkey inside the app (OS-level shortcut to `ekvm toggle` works today).
+- **Tray** global hotkey inside the app.
 
-## Suggested next steps when you’re back
+## Suggested next steps
 
-1. On hardware: **`ekvm doctor`** and **`switch`** with your real topology; fix
-   `inputAgent.host` to the PC LAN address from the Mac if you notify from Python.
-2. **`ekvm director --to pc --check`**, then **`ekvm director --to pc`**: from the
-   machine with the physical KB/mouse, after `pip install -e ".[director]"`, with
-   **`ekvm-input-agent serve`** on the PC.
-3. **Rebuild** the Rust agent after `git pull` (`cargo build --release -p ekvm-input-agent`);
-   stop `serve` first on Windows so the `.exe` is not locked.
-4. Read **`ROADMAP.md` Phase 3** for verification goals still open (Mac ↔ PC
-   round-trip control without Synergy **process** requirement).
+1. On the Mac, build and probe `drivers/macos/virtual-hid-helper`.
+2. On the Mac, run `ekvm-input-agent serve` with `EKVM_MACOS_INJECT_BACKEND=virtual-hid`.
+3. On Windows, run `ekvm director --to mac --check`, then `ekvm director --to mac`.
+4. Keep VirtualHere as proof/reference only. Do not reintroduce the Linux bridge
+   as a normal requirement.

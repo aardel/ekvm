@@ -1,0 +1,19 @@
+name: ekvm-virtual-hid-helper
+
+targets:
+  ekvm-virtual-hid-helper:
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: com.ekvm.virtual-hid-helper
+      DEAD_CODE_STRIPPING: 'YES'
+      SYSTEM_HEADER_SEARCH_PATHS:
+        - ../../../third_party/karabiner-driverkit-virtualhiddevice/vendor/vendor/include
+        - ../../../third_party/karabiner-driverkit-virtualhiddevice/include
+    type: tool
+    platform: macOS
+    deploymentTarget: 13.0
+    sources:
+      - path: src
+        compilerFlags:
+          - -Wall
+          - -Werror
+          - '-std=c++23'

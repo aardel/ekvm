@@ -99,7 +99,7 @@ def _ping_pong(sock: socket.socket | ssl.SSLSocket) -> None:
 
 
 def _handshake_hello_and_ping(sock: socket.socket | ssl.SSLSocket, target: InputAgentTarget) -> None:
-    """HELLO (when token is set) then PING/PONG — used for post-switch liveness checks."""
+    """HELLO (when token is set) then PING/PONG - used for post-switch liveness checks."""
 
     _token_hello_ok(sock, target)
     _ping_pong(sock)

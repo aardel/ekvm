@@ -1,4 +1,4 @@
-//! eKVM input agent — first-party peer for Phase 3 (native KB/mouse plane).
+//! eKVM input agent - first-party peer for Phase 3 (native KB/mouse plane).
 //!
 //! `serve`: TCP or TLS (PEM) + wire v1. Optional shared token.
 //! `ping` / `inject-test` / `mouse-test`: client utilities.
@@ -15,8 +15,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rustls::pki_types::ServerName;
-use rustls::{ClientConnection, ServerConnection};
 use rustls::StreamOwned;
+use rustls::{ClientConnection, ServerConnection};
 
 const DEFAULT_BIND: &str = "127.0.0.1:19735";
 
@@ -31,7 +31,7 @@ fn install_rustls_crypto() {
 
 fn usage() -> ! {
     eprintln!(
-        "ekvm-input-agent — eKVM native input peer (Phase 3)\n\
+        "ekvm-input-agent - eKVM native input peer (Phase 3)\n\
          \n\
          Usage:\n\
            ekvm-input-agent probe\n\
@@ -86,7 +86,11 @@ fn cmd_probe() {
     println!("os {}", std::env::consts::OS);
     println!("arch {}", std::env::consts::ARCH);
     println!("family {}", std::env::consts::FAMILY);
-    println!("inject_backend {}", inject::INJECT_BACKEND);
+    println!("inject_backend {}", inject::inject_backend());
+    println!(
+        "inject_backends_available {}",
+        inject::available_inject_backends()
+    );
 }
 
 struct ServeOptions {
@@ -103,12 +107,10 @@ fn parse_serve_options(rest: &mut impl Iterator<Item = String>) -> ServeOptions 
     let mut tls_key: Option<String> = None;
     while let Some(a) = rest.next() {
         if a == "--bind" {
-            bind = rest
-                .next()
-                .unwrap_or_else(|| {
-                    eprintln!("error: --bind requires ADDR:PORT");
-                    std::process::exit(2);
-                });
+            bind = rest.next().unwrap_or_else(|| {
+                eprintln!("error: --bind requires ADDR:PORT");
+                std::process::exit(2);
+            });
         } else if a == "--token" {
             token_cli = Some(rest.next().unwrap_or_else(|| {
                 eprintln!("error: --token requires a value");
@@ -153,11 +155,10 @@ fn cmd_serve(rest: &mut impl Iterator<Item = String>) {
     let tls_cfg: Option<Arc<rustls::ServerConfig>> = match (&opts.tls_cert, &opts.tls_key) {
         (None, None) => None,
         (Some(c), Some(k)) => Some(
-            tls::load_server_config(Path::new(c), Path::new(k))
-                .unwrap_or_else(|e| {
-                    eprintln!("error: TLS: {e}");
-                    std::process::exit(1);
-                }),
+            tls::load_server_config(Path::new(c), Path::new(k)).unwrap_or_else(|e| {
+                eprintln!("error: TLS: {e}");
+                std::process::exit(1);
+            }),
         ),
         _ => {
             eprintln!("error: specify both --tls-cert and --tls-key, or neither");
@@ -224,9 +225,7 @@ fn parse_host_port(addr: &str) -> Result<(&str, u16), String> {
     let (h, p) = addr
         .rsplit_once(':')
         .ok_or_else(|| format!("expected host:port, got {addr:?}"))?;
-    let port: u16 = p
-        .parse()
-        .map_err(|_| format!("invalid port in {addr:?}"))?;
+    let port: u16 = p.parse().map_err(|_| format!("invalid port in {addr:?}"))?;
     Ok((h, port))
 }
 
@@ -250,8 +249,8 @@ fn cmd_ping(rest: &mut impl Iterator<Item = String>) -> Result<(), String> {
     if use_tls {
         let client_cfg = tls::make_insecure_client_config()?;
         let sn = server_name_from_host(host)?;
-        let conn = ClientConnection::new(client_cfg, sn)
-            .map_err(|e| format!("ClientConnection: {e}"))?;
+        let conn =
+            ClientConnection::new(client_cfg, sn).map_err(|e| format!("ClientConnection: {e}"))?;
         let mut tls = StreamOwned::new(conn, tcp);
         handshake_hello_and_ping(&mut tls, token.as_deref(), &peer)?;
     } else {
@@ -273,8 +272,8 @@ fn cmd_inject_test(rest: &mut impl Iterator<Item = String>) -> Result<(), String
     if use_tls {
         let client_cfg = tls::make_insecure_client_config()?;
         let sn = server_name_from_host(host)?;
-        let conn = ClientConnection::new(client_cfg, sn)
-            .map_err(|e| format!("ClientConnection: {e}"))?;
+        let conn =
+            ClientConnection::new(client_cfg, sn).map_err(|e| format!("ClientConnection: {e}"))?;
         let mut tls = StreamOwned::new(conn, tcp);
         inject_after_hello(&mut tls, token.as_deref(), &peer, vk, kind)?;
     } else {
@@ -302,8 +301,8 @@ fn cmd_mouse_test(rest: &mut impl Iterator<Item = String>) -> Result<(), String>
     if use_tls {
         let client_cfg = tls::make_insecure_client_config()?;
         let sn = server_name_from_host(host)?;
-        let conn = ClientConnection::new(client_cfg, sn)
-            .map_err(|e| format!("ClientConnection: {e}"))?;
+        let conn =
+            ClientConnection::new(client_cfg, sn).map_err(|e| format!("ClientConnection: {e}"))?;
         let mut tls = StreamOwned::new(conn, tcp);
         mouse_after_hello(&mut tls, token.as_deref(), &peer, op)?;
     } else {
@@ -319,12 +318,7 @@ fn client_require_hello_ok<S: Read + Write>(
     peer: &str,
 ) -> Result<(), String> {
     let body = protocol::build_hello(token, peer)?;
-    protocol::write_frame(
-        stream,
-        protocol::WIRE_VERSION,
-        protocol::MSG_HELLO,
-        &body,
-    )?;
+    protocol::write_frame(stream, protocol::WIRE_VERSION, protocol::MSG_HELLO, &body)?;
     let (ver, msg_type, payload) = protocol::read_frame(stream)?;
     if ver != protocol::WIRE_VERSION {
         return Err(format!("unexpected wire version {ver}"));
@@ -351,9 +345,8 @@ fn mouse_after_hello<S: Read + Write>(
     peer: &str,
     op: MouseTestOp,
 ) -> Result<(), String> {
-    let sec = token.ok_or_else(|| {
-        "mouse-test requires --token (or EKVM_INPUT_AGENT_TOKEN)".to_string()
-    })?;
+    let sec = token
+        .ok_or_else(|| "mouse-test requires --token (or EKVM_INPUT_AGENT_TOKEN)".to_string())?;
     client_require_hello_ok(stream, sec, peer)?;
     match op {
         MouseTestOp::Move { dx, dy } => {
@@ -405,9 +398,8 @@ fn inject_after_hello<S: Read + Write>(
     vk: u16,
     kind: InjectWireKind,
 ) -> Result<(), String> {
-    let sec = token.ok_or_else(|| {
-        "inject-test requires --token (or EKVM_INPUT_AGENT_TOKEN)".to_string()
-    })?;
+    let sec = token
+        .ok_or_else(|| "inject-test requires --token (or EKVM_INPUT_AGENT_TOKEN)".to_string())?;
     client_require_hello_ok(stream, sec, peer)?;
 
     let pl = protocol::build_key_vk_payload(vk);
@@ -416,12 +408,7 @@ fn inject_after_hello<S: Read + Write>(
         InjectWireKind::KeyDown => (protocol::MSG_KEY_VK_DOWN, "MSG_KEY_VK_DOWN"),
         InjectWireKind::KeyUp => (protocol::MSG_KEY_VK_UP, "MSG_KEY_VK_UP"),
     };
-    protocol::write_frame(
-        stream,
-        protocol::WIRE_VERSION,
-        inject_msg,
-        &pl[..],
-    )?;
+    protocol::write_frame(stream, protocol::WIRE_VERSION, inject_msg, &pl[..])?;
     println!("sent {label} vk=0x{vk:04x}");
     Ok(())
 }
@@ -433,12 +420,7 @@ fn handshake_hello_and_ping<S: Read + Write>(
 ) -> Result<(), String> {
     if let Some(sec) = token {
         let body = protocol::build_hello(sec, peer)?;
-        protocol::write_frame(
-            stream,
-            protocol::WIRE_VERSION,
-            protocol::MSG_HELLO,
-            &body,
-        )?;
+        protocol::write_frame(stream, protocol::WIRE_VERSION, protocol::MSG_HELLO, &body)?;
         let (ver, msg_type, payload) = protocol::read_frame(stream)?;
         if ver != protocol::WIRE_VERSION {
             return Err(format!("unexpected wire version {ver}"));
@@ -450,7 +432,10 @@ fn handshake_hello_and_ping<S: Read + Write>(
             ));
         }
         if msg_type != protocol::MSG_HELLO_OK {
-            return Err(format!("expected HELLO_OK ({}), got {msg_type}", protocol::MSG_HELLO_OK));
+            return Err(format!(
+                "expected HELLO_OK ({}), got {msg_type}",
+                protocol::MSG_HELLO_OK
+            ));
         }
         let ack_peer = protocol::parse_hello_ok_body(&payload)?;
         if ack_peer != peer {
@@ -460,12 +445,7 @@ fn handshake_hello_and_ping<S: Read + Write>(
         }
     }
 
-    protocol::write_frame(
-        stream,
-        protocol::WIRE_VERSION,
-        protocol::MSG_PING,
-        &[],
-    )?;
+    protocol::write_frame(stream, protocol::WIRE_VERSION, protocol::MSG_PING, &[])?;
     let (ver, msg_type, payload) = protocol::read_frame(stream)?;
     if msg_type == protocol::MSG_ERROR {
         return Err(format!(
@@ -560,9 +540,7 @@ fn parse_inject_options(
                     "down" => InjectWireKind::KeyDown,
                     "up" => InjectWireKind::KeyUp,
                     _ => {
-                        return Err(format!(
-                            "--mode must be tap|down|up (got {m:?})"
-                        ));
+                        return Err(format!("--mode must be tap|down|up (got {m:?})"));
                     }
                 };
             }
@@ -571,7 +549,9 @@ fn parse_inject_options(
                     .next()
                     .ok_or_else(|| "--vk requires hex like 0x41 or 41".to_string())?;
                 let raw = raw.trim();
-                let n = if let Some(stripped) = raw.strip_prefix("0x").or_else(|| raw.strip_prefix("0X")) {
+                let n = if let Some(stripped) =
+                    raw.strip_prefix("0x").or_else(|| raw.strip_prefix("0X"))
+                {
                     u16::from_str_radix(stripped, 16)
                 } else {
                     raw.parse::<u16>()
@@ -700,9 +680,7 @@ fn parse_mouse_test_options(
             up: saw_up,
         }
     } else {
-        return Err(
-            "mouse-test: specify --dx and --dy, or --button with --down or --up".into(),
-        );
+        return Err("mouse-test: specify --dx and --dy, or --button with --down or --up".into());
     };
 
     Ok((addr, token, peer, use_tls, op))
@@ -715,7 +693,10 @@ fn handle_client<S: Read + Write>(stream: &mut S, auth_token: Option<&str>) -> R
     if ver != protocol::WIRE_VERSION {
         protocol::write_error(
             stream,
-            &format!("unsupported wire version {ver} (want {})", protocol::WIRE_VERSION),
+            &format!(
+                "unsupported wire version {ver} (want {})",
+                protocol::WIRE_VERSION
+            ),
         )?;
         return Err(format!("client wire version {ver}"));
     }
@@ -762,12 +743,7 @@ fn handle_first_message_open_mode<S: Read + Write>(
 ) -> Result<(), String> {
     match msg_type {
         protocol::MSG_PING => {
-            protocol::write_frame(
-                stream,
-                protocol::WIRE_VERSION,
-                protocol::MSG_PONG,
-                b"pong",
-            )?;
+            protocol::write_frame(stream, protocol::WIRE_VERSION, protocol::MSG_PONG, b"pong")?;
             eprintln!("anonymous PING (dev mode)");
             Ok(())
         }

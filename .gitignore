@@ -11,5 +11,12 @@ __pycache__/
 /target/
 **/target/
 
+# macOS helper generated files
+/drivers/macos/virtual-hid-helper/build/
+/drivers/macos/virtual-hid-helper/ekvm-virtual-hid-helper.xcodeproj/
+
+# Third-party binary packages are reference downloads, not source snapshots.
+/third_party/karabiner-driverkit-virtualhiddevice/dist/
+
 # Accidental empty file
 /cargo

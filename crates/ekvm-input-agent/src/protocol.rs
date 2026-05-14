@@ -18,7 +18,7 @@ pub const MSG_KEY_VK_DOWN: u16 = 11;
 pub const MSG_KEY_VK_UP: u16 = 12;
 /// Relative mouse move (payload: `dx` **i16 LE**, `dy` **i16 LE**).
 pub const MSG_MOUSE_MOVE_REL: u16 = 20;
-/// Mouse button (payload: `button` **u8** — 0=left, 1=right, 2=middle; `up` **u8** — 0=down, 1=up).
+/// Mouse button (payload: `button` **u8** - 0=left, 1=right, 2=middle; `up` **u8** - 0=down, 1=up).
 pub const MSG_MOUSE_BUTTON: u16 = 21;
 pub const MSG_ERROR: u16 = 255;
 
@@ -36,10 +36,7 @@ pub fn read_frame<R: Read>(r: &mut R) -> Result<(u16, u16, Vec<u8>), String> {
     r.read_exact(&mut magic)
         .map_err(|e| format!("read magic: {e}"))?;
     if &magic != MAGIC {
-        return Err(format!(
-            "bad magic {:?} (expected {:?})",
-            magic, *MAGIC
-        ));
+        return Err(format!("bad magic {:?} (expected {:?})", magic, *MAGIC));
     }
     let v = read_exact_vec(r, AFTER_MAGIC)?;
     let version = u16::from_be_bytes([v[0], v[1]]);
@@ -118,9 +115,7 @@ pub fn validate_computer_id(id: &str) -> Result<(), String> {
         .chars()
         .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
     {
-        return Err(
-            "computerId must be [a-zA-Z0-9_-] only (topology computer id)".into(),
-        );
+        return Err("computerId must be [a-zA-Z0-9_-] only (topology computer id)".into());
     }
     Ok(())
 }
@@ -193,12 +188,16 @@ pub fn parse_mouse_button(raw: &[u8]) -> Result<(u8, bool), String> {
     }
     let button = raw[0];
     if button > 2 {
-        return Err(format!("MSG_MOUSE_BUTTON invalid button id {button} (want 0–2)"));
+        return Err(format!(
+            "MSG_MOUSE_BUTTON invalid button id {button} (want 0-2)"
+        ));
     }
     match raw[1] {
         0 => Ok((button, false)),
         1 => Ok((button, true)),
-        v => Err(format!("MSG_MOUSE_BUTTON invalid transition byte {v} (want 0=down, 1=up)")),
+        v => Err(format!(
+            "MSG_MOUSE_BUTTON invalid transition byte {v} (want 0=down, 1=up)"
+        )),
     }
 }
 
